@@ -1,0 +1,38 @@
+# Cargo.toml — the Rust twin of go/go.mod.
+#
+# One crate, `raftsim`, mirroring the Go module of the same name. The library
+# (src/lib.rs) holds the algorithm and orchestrator; two binaries mirror Go's
+# two commands:
+#   - `node` ↔ go/cmd/raft-node  (one Raft server as one OS process)
+#   - `ctl`  ↔ go/cmd/raftctl    (the cluster orchestrator: repl + scenarios)
+#
+# Dependency discipline (a hard requirement of this educational port): ONLY
+# serde/serde_json for the wire+disk JSON and rand for the randomized election
+# timeouts. Concurrency is std::thread + Arc<Mutex>/Condvar — no tokio, no
+# async — so the goroutine-for-thread mapping stays one-to-one and legible.
+[package]
+name = "raftsim"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rand = "0.8"
+
+[lib]
+name = "raftsim"
+path = "src/lib.rs"
+
+[[bin]]
+name = "node"
+path = "src/bin/node.rs"
+
+[[bin]]
+name = "ctl"
+path = "src/bin/ctl.rs"
+
+# Tests live in tests/ and mirror go/raft/raft_*_test.go onto the fake transport.
+[profile.release]
+# Keep debug assertions off in release (matches Go's non-race build); the
+# log-index self-checks in log.rs are plain panics, so they fire either way.
