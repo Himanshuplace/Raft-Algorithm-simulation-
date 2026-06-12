@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<!--
+  The Raft debugger UI. No build step, no frameworks — open it through the
+  visualizer server (http://127.0.0.1:8080) and it speaks three endpoints:
+
+    /events   SSE stream of trace events from the live cluster
+    /source   the actual Go/Rust source files, for the code panel
+    /control  buttons → real RPCs against the nodes
+
+  Layout: timeline (left) | cluster + controls (center) | code view (right).
+  Click any event to time-travel; the cluster drawing always shows the state
+  AS OF the selected event, and the code panel shows the exact source line
+  that emitted it.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Raft visual debugger</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>raft<span class="accent">::</span>debugger</h1>
+  <span id="lang-badge" class="badge" title="which implementation is streaming">—</span>
+  <span id="conn" class="badge off" title="SSE connection to the visualizer server">connecting…</span>
+
+  <div class="spacer"></div>
+
+  <!-- Debugger transport controls: time-travel through the event stream. -->
+  <div class="transport">
+    <button id="btn-start" title="jump to first event (Home)">⏮</button>
+    <button id="btn-back"  title="step one event back (← or k)">⏴</button>
+    <button id="btn-play"  title="auto-replay from cursor (Space)">▶</button>
+    <button id="btn-fwd"   title="step one event forward (→ or j)">⏵</button>
+    <button id="btn-live"  title="follow the live stream (L)" class="live-btn">LIVE</button>
+  </div>
+  <span id="cursor-pos" class="badge">0 / 0</span>
+</header>
+
+<main>
+  <!-- ───────────── left: the event timeline ───────────── -->
+  <section id="timeline-pane">
+    <div class="pane-head">
+      <span>event timeline</span>
+      <input id="filter" type="text" placeholder="filter: node / event / text…" spellcheck="false">
+    </div>
+    <ol id="timeline"></ol>
+  </section>
+
+  <!-- ───────────── center: the cluster, live ───────────── -->
+  <section id="cluster-pane">
+    <div class="pane-head"><span>cluster — state as of selected event</span></div>
+    <svg id="cluster" viewBox="0 0 460 320" preserveAspectRatio="xMidYMid meet"></svg>
+
+    <div class="pane-head"><span>replicated logs (last entries; ✓ = committed, ⛁ = in snapshot)</span></div>
+    <div id="logs"></div>
+
+    <div class="pane-head"><span>drive the cluster</span></div>
+    <div id="controls">
+      <div class="ctl-row">
+        <input id="ctl-key" placeholder="key" spellcheck="false">
+        <input id="ctl-value" placeholder="value" spellcheck="false">
+        <button data-act="submit">put</button>
+        <button data-act="get">get</button>
+        <button data-act="delete">del</button>
+      </div>
+      <div class="ctl-row">
+        <input id="ctl-partition" placeholder="partition: n1,n2 | n3,n4,n5" spellcheck="false">
+        <button data-act="partition">partition</button>
+        <button data-act="heal">heal</button>
+      </div>
+      <div class="ctl-row">
+        <select id="ctl-node"></select>
+        <button data-act="crash">crash node</button>
+        <button data-act="snapshot">force snapshot</button>
+      </div>
+      <div id="ctl-output">ready — node controls appear once a traced cluster connects</div>
+    </div>
+  </section>
+
+  <!-- ───────────── right: the code, line by line ───────────── -->
+  <section id="code-pane">
+    <div class="pane-head">
+      <span id="code-title">source — select an event</span>
+    </div>
+    <div id="event-detail"></div>
+    <pre id="code"><span class="dim">Events carry the file and line that emitted them.
+Click one on the left and the real source appears here,
+with the executing line highlighted — like a breakpoint
+you can scrub back and forth in time.</span></pre>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
