@@ -125,9 +125,9 @@ type Raft struct {
 	electionTimeout time.Duration // re-randomized at every reset (§5.2)
 
 	// ── Volatile state (leaders, §5.3) — reinitialized on every election ──
-	nextIndex   map[string]uint64 // next entry to send to each peer
-	matchIndex  map[string]uint64 // highest entry known replicated on each peer
-	noopIndex   uint64            // index of our own-term no-op (membership guard a)
+	nextIndex   map[string]uint64        // next entry to send to each peer
+	matchIndex  map[string]uint64        // highest entry known replicated on each peer
+	noopIndex   uint64                   // index of our own-term no-op (membership guard a)
 	replTrigger map[string]chan struct{} // kick channels for replicator goroutines
 
 	// ── Membership ──

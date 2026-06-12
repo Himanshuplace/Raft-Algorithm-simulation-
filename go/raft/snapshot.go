@@ -70,10 +70,10 @@ func (rf *Raft) ForceSnapshot() uint64 {
 
 // takeSnapshotLocked does the actual compaction, in must-not-reorder order:
 //
-//	1. serialize the machine as of lastApplied
-//	2. write snapshot.json durably           ← the point of no return
-//	3. truncate the log prefix in memory
-//	4. persist the shrunken log
+//  1. serialize the machine as of lastApplied
+//  2. write snapshot.json durably           ← the point of no return
+//  3. truncate the log prefix in memory
+//  4. persist the shrunken log
 //
 // Crash between 2 and 4? Disk holds the new snapshot AND the old full log —
 // redundant but consistent; startup reconciles. Truncating BEFORE the

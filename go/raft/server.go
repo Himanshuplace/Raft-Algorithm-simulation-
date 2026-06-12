@@ -2,9 +2,9 @@
 // surface. Every inbound envelope, whatever transport it arrived on, lands
 // in Node.Dispatch, which:
 //
-//	1. applies the INBOUND half of the simulated firewall,
-//	2. routes by envelope type to the matching handler,
-//	3. wraps the handler's reply back into a Response.
+//  1. applies the INBOUND half of the simulated firewall,
+//  2. routes by envelope type to the matching handler,
+//  3. wraps the handler's reply back into a Response.
 //
 // Keeping dispatch out of the Raft core means the core never knows whether
 // it is running over real TCP (production-ish) or the in-memory fake (tests).

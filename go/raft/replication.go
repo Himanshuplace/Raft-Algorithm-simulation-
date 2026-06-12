@@ -187,7 +187,7 @@ func (rf *Raft) maybeAdvanceCommitLocked() {
 		if count >= majority {
 			rf.commitIndex = n
 			rf.trace("commit_advance", "commitIndex → "+itoa(n)+" ("+itoa(uint64(count))+"/"+itoa(uint64(len(rf.config)))+" replicas)", nil)
-			rf.applyCond.Signal()        // wake the applier
+			rf.applyCond.Signal()         // wake the applier
 			rf.triggerReplicationLocked() // followers learn commitIndex via next AppendEntries
 			return
 		}
