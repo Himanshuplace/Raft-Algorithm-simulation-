@@ -1,6 +1,7 @@
 # Build artifacts
 go/bin/
 rust/target/
+visualise/server/raftviz
 *.exe
 
 # Runtime data (node persistence dirs)

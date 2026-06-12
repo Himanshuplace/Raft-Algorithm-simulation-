@@ -102,24 +102,15 @@ impl Sctx {
 
     // find_leader_among: leader discovery restricted to a subset — vital during
     // partitions, when a stranded ex-leader elsewhere still claims the crown.
+    // Delegates to the free function so it can also be called from the expect()
+    // condition closures (which can't easily name `self`).
     fn find_leader_among(
         &self,
         c: &Cluster,
         ids: &[String],
         timeout: Duration,
     ) -> Result<String, String> {
-        let deadline = Instant::now() + timeout;
-        while Instant::now() < deadline {
-            for id in ids {
-                if let Ok(st) = c.status(id) {
-                    if st.role == LEADER {
-                        return Ok(id.clone());
-                    }
-                }
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        Err(format!("no leader among {:?} within {:?}", ids, timeout))
+        find_leader_among_fn(c, ids, timeout)
     }
 
     // submit_via fires one put at one SPECIFIC node, with patience for the
@@ -182,11 +173,7 @@ impl Sctx {
                 &format!("a new leader in a higher term among {:?}", survivors),
                 Duration::from_secs(10),
                 move |c| {
-                    let l = match Sctx { step_n: 0 }.find_leader_among(
-                        c,
-                        &survivors,
-                        Duration::from_secs(1),
-                    ) {
+                    let l = match find_leader_among_fn(c, &survivors, Duration::from_secs(1)) {
                         Ok(l) => l,
                         Err(_) => return (false, "no leader yet".to_string()),
                     };
@@ -277,11 +264,7 @@ impl Sctx {
                     "survivors elect SOME leader despite possible split votes",
                     Duration::from_secs(15),
                     move |c| {
-                        let l = match Sctx { step_n: 0 }.find_leader_among(
-                            c,
-                            &survivors,
-                            Duration::from_secs(1),
-                        ) {
+                        let l = match find_leader_among_fn(c, &survivors, Duration::from_secs(1)) {
                             Ok(l) => l,
                             Err(_) => {
                                 return (
@@ -632,11 +615,7 @@ impl Sctx {
                 &format!("a new leader among {:?} with a 3-node config", rest),
                 Duration::from_secs(15),
                 move |c| {
-                    let l = match Sctx { step_n: 0 }.find_leader_among(
-                        c,
-                        &rest_c,
-                        Duration::from_secs(1),
-                    ) {
+                    let l = match find_leader_among_fn(c, &rest_c, Duration::from_secs(1)) {
                         Ok(l) => l,
                         Err(_) => return (false, "no leader yet".to_string()),
                     };
@@ -661,4 +640,20 @@ impl Sctx {
         self.note("machinery it reconfigures, one server at a time so majorities always overlap.");
         Ok(())
     }
+}
+
+// find_leader_among_fn is the free-function form used by expect() closures.
+fn find_leader_among_fn(c: &Cluster, ids: &[String], timeout: Duration) -> Result<String, String> {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        for id in ids {
+            if let Ok(st) = c.status(id) {
+                if st.role == LEADER {
+                    return Ok(id.clone());
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(format!("no leader among {:?} within {:?}", ids, timeout))
 }
