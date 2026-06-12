@@ -1,0 +1,14 @@
+# Build artifacts
+go/bin/
+rust/target/
+*.exe
+
+# Runtime data (node persistence dirs)
+data/
+**/data/
+
+# Editor noise
+.idea/
+.vscode/
+*.swp
+.DS_Store
