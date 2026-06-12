@@ -162,9 +162,10 @@ impl Raft {
                 };
             }
 
+            let term = st.current_term;
             let e = st.log.append(LogEntry {
                 index: 0,
-                term: st.current_term,
+                term,
                 typ: ENTRY_CONFIG.to_string(),
                 command: None,
                 config: Some(new_cfg),

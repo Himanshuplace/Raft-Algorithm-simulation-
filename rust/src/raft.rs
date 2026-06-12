@@ -409,9 +409,10 @@ impl Raft {
             st.match_index.insert(peer.clone(), 0);
         }
 
+        let term = st.current_term;
         let noop = st.log.append(LogEntry {
             index: 0,
-            term: st.current_term,
+            term,
             typ: ENTRY_NOOP.to_string(),
             command: None,
             config: None,
@@ -594,9 +595,10 @@ impl Raft {
                 };
             }
 
+            let term = st.current_term;
             let e = st.log.append(LogEntry {
                 index: 0,
-                term: st.current_term,
+                term,
                 typ: ENTRY_COMMAND.to_string(),
                 command: Some(cmd.clone()),
                 config: None,

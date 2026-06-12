@@ -7,7 +7,7 @@
 // timeout just lets the NEXT election (new term, new randomness) try again.
 
 use crate::messages::*;
-use crate::raft::{or_none, Raft, RaftState, CANDIDATE, LEADER};
+use crate::raft::{or_none, Raft, RaftState, CANDIDATE};
 use crate::trace::TraceRpc;
 use crate::trace;
 use serde::de::DeserializeOwned;

@@ -284,7 +284,7 @@ impl Raft {
     // the conflict-hint computation. This single handler serves both heartbeats
     // and real replication — an empty entries just means "nothing new, but check
     // consistency and advance your commitIndex".
-    pub fn handle_append_entries(&self, args: &AppendEntriesArgs) -> AppendEntriesReply {
+    pub fn handle_append_entries(self: &Arc<Self>, args: &AppendEntriesArgs) -> AppendEntriesReply {
         let mut st = self.inner.lock().unwrap();
         if st.dead {
             return AppendEntriesReply {
