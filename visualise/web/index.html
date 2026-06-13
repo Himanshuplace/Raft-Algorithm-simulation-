@@ -1,16 +1,22 @@
 <!DOCTYPE html>
 <!--
-  The Raft debugger UI. No build step, no frameworks — open it through the
-  visualizer server (http://127.0.0.1:8080) and it speaks three endpoints:
+  The Raft debugger UI — detailed edition. No build step, no frameworks.
+  Served by visualise/server (http://127.0.0.1:8080), which provides:
 
     /events   SSE stream of trace events from the live cluster
     /source   the actual Go/Rust source files, for the code panel
     /control  buttons → real RPCs against the nodes
 
-  Layout: timeline (left) | cluster + controls (center) | code view (right).
-  Click any event to time-travel; the cluster drawing always shows the state
-  AS OF the selected event, and the code panel shows the exact source line
-  that emitted it.
+  Layout:
+    left    event timeline with node/category filter chips
+    center  cluster diagram (timeout rings, RPC flights, partitions)
+            + the aligned replicated-log matrix (the Raft-paper picture, live)
+            + cluster controls (KV ops, click-to-partition builder, crash…)
+    right   inspector tabs: Code (source line that emitted the event),
+            State (full event JSON), KV (the applied state machine)
+
+  Everything is a deterministic reduction of the event list up to the cursor —
+  select any event and every panel shows the world AS OF that instant.
 -->
 <html lang="en">
 <head>
@@ -25,72 +31,133 @@
   <span id="lang-badge" class="badge" title="which implementation is streaming">—</span>
   <span id="conn" class="badge off" title="SSE connection to the visualizer server">connecting…</span>
 
+  <span class="stats">
+    <span title="current leader at the cursor">👑 <b id="stat-leader">—</b></span>
+    <span title="highest term at the cursor">term <b id="stat-term">—</b></span>
+    <span title="live nodes / total at the cursor"><b id="stat-alive">—</b> up</span>
+  </span>
+
   <div class="spacer"></div>
 
-  <!-- Debugger transport controls: time-travel through the event stream. -->
+  <!-- Debugger transport: time-travel through the recorded event stream. -->
   <div class="transport">
     <button id="btn-start" title="jump to first event (Home)">⏮</button>
-    <button id="btn-back"  title="step one event back (← or k)">⏴</button>
+    <button id="btn-back"  title="step one event back (← / k)">⏴</button>
     <button id="btn-play"  title="auto-replay from cursor (Space)">▶</button>
-    <button id="btn-fwd"   title="step one event forward (→ or j)">⏵</button>
+    <button id="btn-fwd"   title="step one event forward (→ / j)">⏵</button>
     <button id="btn-live"  title="follow the live stream (L)" class="live-btn">LIVE</button>
   </div>
   <span id="cursor-pos" class="badge">0 / 0</span>
+  <button id="btn-help" class="ghost" title="legend & shortcuts (?)">?</button>
 </header>
 
 <main>
   <!-- ───────────── left: the event timeline ───────────── -->
   <section id="timeline-pane">
     <div class="pane-head">
-      <span>event timeline</span>
-      <input id="filter" type="text" placeholder="filter: node / event / text…" spellcheck="false">
+      <span>events</span>
+      <input id="filter" type="text" placeholder="filter text…" spellcheck="false">
+    </div>
+    <div id="chips">
+      <div class="chip-row" id="node-chips" title="show/hide nodes"></div>
+      <div class="chip-row" id="cat-chips" title="show/hide event categories"></div>
     </div>
     <ol id="timeline"></ol>
   </section>
 
   <!-- ───────────── center: the cluster, live ───────────── -->
   <section id="cluster-pane">
-    <div class="pane-head"><span>cluster — state as of selected event</span></div>
-    <svg id="cluster" viewBox="0 0 460 320" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="pane-head"><span>cluster — state as of selected event</span>
+      <span class="dim-note">ring = election timer draining</span></div>
+    <svg id="cluster" viewBox="0 0 560 360" preserveAspectRatio="xMidYMid meet"></svg>
 
-    <div class="pane-head"><span>replicated logs (last entries; ✓ = committed, ⛁ = in snapshot)</span></div>
-    <div id="logs"></div>
+    <div class="pane-head"><span>replicated logs, aligned by index</span>
+      <span class="dim-note">▲ = leader's match for that node</span></div>
+    <div id="logmatrix"></div>
 
     <div class="pane-head"><span>drive the cluster</span></div>
     <div id="controls">
       <div class="ctl-row">
         <input id="ctl-key" placeholder="key" spellcheck="false">
         <input id="ctl-value" placeholder="value" spellcheck="false">
-        <button data-act="submit">put</button>
-        <button data-act="get">get</button>
+        <button data-act="submit" title="commit a put through the leader">put</button>
+        <button data-act="get" title="linearizable read (goes through the log)">get</button>
         <button data-act="delete">del</button>
+        <button data-act="burst" title="put five keys in a row — watch the pipeline">put ×5</button>
       </div>
-      <div class="ctl-row">
-        <input id="ctl-partition" placeholder="partition: n1,n2 | n3,n4,n5" spellcheck="false">
-        <button data-act="partition">partition</button>
-        <button data-act="heal">heal</button>
+      <div class="ctl-row partition-row">
+        <span class="lbl" title="click node buttons to assign partition groups, then apply">partition:</span>
+        <span id="part-chips"></span>
+        <button data-act="partition" title="install the firewall rules for these groups">apply</button>
+        <button data-act="heal" title="remove all partitions">heal</button>
       </div>
       <div class="ctl-row">
         <select id="ctl-node"></select>
-        <button data-act="crash">crash node</button>
-        <button data-act="snapshot">force snapshot</button>
+        <button data-act="crash" title="send Exit — a simulated crash (restart from the REPL)">crash</button>
+        <button data-act="snapshot" title="force log compaction on this node">snapshot</button>
       </div>
       <div id="ctl-output">ready — node controls appear once a traced cluster connects</div>
     </div>
   </section>
 
-  <!-- ───────────── right: the code, line by line ───────────── -->
-  <section id="code-pane">
-    <div class="pane-head">
-      <span id="code-title">source — select an event</span>
-    </div>
+  <!-- ───────────── right: the inspector ───────────── -->
+  <section id="inspect-pane">
     <div id="event-detail"></div>
-    <pre id="code"><span class="dim">Events carry the file and line that emitted them.
-Click one on the left and the real source appears here,
-with the executing line highlighted — like a breakpoint
-you can scrub back and forth in time.</span></pre>
+    <div class="tabs">
+      <button class="tab active" data-tab="code">code</button>
+      <button class="tab" data-tab="state">event json</button>
+      <button class="tab" data-tab="kv">state machine</button>
+      <span class="spacer"></span>
+      <button id="btn-prevsame" class="ghost" title="previous event of this node (p)">◂ node</button>
+      <button id="btn-nextsame" class="ghost" title="next event of this node (n)">node ▸</button>
+    </div>
+    <div id="tab-code" class="tab-body">
+      <div class="pane-head"><span id="code-title">source — select an event</span></div>
+      <pre id="code"><span class="dim">Every event carries the source file and line that
+emitted it. Click an event on the left and the real
+Go/Rust source appears here with the executing line
+highlighted — a breakpoint you can scrub through time.</span></pre>
+    </div>
+    <div id="tab-state" class="tab-body" hidden>
+      <pre id="statejson" class="json"></pre>
+    </div>
+    <div id="tab-kv" class="tab-body" hidden>
+      <div id="kvview"></div>
+    </div>
   </section>
 </main>
+
+<!-- ───────────── help / legend overlay ───────────── -->
+<div id="help" hidden>
+  <div class="help-card">
+    <h2>legend</h2>
+    <table>
+      <tr><td><span class="swatch leader"></span></td><td><b>gold</b> leader (👑) — the only node that accepts writes</td></tr>
+      <tr><td><span class="swatch candidate"></span></td><td><b>orange</b> candidate — campaigning for votes</td></tr>
+      <tr><td><span class="swatch follower"></span></td><td><b>steel</b> follower — the draining ring is its election timer; when it empties, it campaigns</td></tr>
+      <tr><td><span class="swatch dead"></span></td><td><b>red dashed</b> down — process killed or unreachable</td></tr>
+      <tr><td>⚡</td><td>red dashed chords between nodes = partition (firewall)</td></tr>
+    </table>
+    <h2>log matrix</h2>
+    <table>
+      <tr><td><span class="cell-demo committed">3:x</span></td><td>committed entry (green ring) — on a majority, irrevocable</td></tr>
+      <tr><td><span class="cell-demo">5:y</span></td><td>appended but UNcommitted — still just a proposal</td></tr>
+      <tr><td><span class="cell-demo snap">⛁</span></td><td>compacted into the snapshot</td></tr>
+      <tr><td>▲</td><td>leader's <code>matchIndex</code> for that node (replication progress)</td></tr>
+      <tr><td>colors</td><td>cell hue = the entry's <b>term</b> — divergent histories show as different colors</td></tr>
+    </table>
+    <h2>keyboard</h2>
+    <table>
+      <tr><td><code>← → / k j</code></td><td>step event back / forward</td></tr>
+      <tr><td><code>space</code></td><td>auto-replay from cursor</td></tr>
+      <tr><td><code>L</code></td><td>follow live</td></tr>
+      <tr><td><code>p / n</code></td><td>previous / next event of the selected node</td></tr>
+      <tr><td><code>Home</code></td><td>first event</td></tr>
+      <tr><td><code>?</code></td><td>this help</td></tr>
+    </table>
+    <p class="dim">close: click anywhere or press ?</p>
+  </div>
+</div>
 
 <script src="app.js"></script>
 </body>

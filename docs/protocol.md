@@ -256,7 +256,11 @@ exact line of Go/Rust that just ran.
     "snapshotLastIndex": 30,
     "config": {"n1": "...", "n2": "...", "n3": "..."},
     "blockedPeers": [],
-    "log": [{"index": 44, "term": 7, "type": "noop"}, ...]
+    "log": [{"index": 44, "term": 7, "type": "noop"}, ...],
+    "electionInMs": -1,
+    "match": {"n2": 45, "n3": 44},
+    "next": {"n2": 46, "n3": 45},
+    "kv": {"x": "5"}
   }
 }
 ```
@@ -267,6 +271,13 @@ exact line of Go/Rust that just ran.
 - `rpc` — present only on RPC send/receive events.
 - `state` — a full snapshot of the node's visible state *after* the event, and a
   tail of recent log entries (last ≤ 12) so the UI can draw each node's log.
+  Extra debugger detail inside `state`:
+  - `electionInMs` — milliseconds until this node's election timer fires
+    (-1 on leaders); the UI draws it as a draining ring.
+  - `match` / `next` — the leader's per-peer `matchIndex`/`nextIndex`
+    bookkeeping (§5.3), present only on leaders.
+  - `kv` — the applied key→value store (capped at 40 keys), so the UI can
+    show that every node's state machine converges.
 
 Event names used by both implementations:
 

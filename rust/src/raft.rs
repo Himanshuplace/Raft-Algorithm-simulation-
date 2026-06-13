@@ -233,6 +233,36 @@ fn snapshot_state_locked(_rf: &Raft, st: &RaftState) -> TraceState {
         entries.to_vec()
     };
     let blocked: Vec<String> = st.blocked_peers.keys().cloned().collect();
+
+    // Election countdown (the UI's draining ring). Leaders report -1.
+    // (Go computes time.Until(reset+timeout); saturating_duration_since is
+    // the Instant-flavored equivalent that clamps at zero.)
+    let election_in_ms = if st.role == LEADER {
+        -1
+    } else {
+        let deadline = st.election_reset_at + st.election_timeout;
+        deadline
+            .saturating_duration_since(std::time::Instant::now())
+            .as_millis() as i64
+    };
+
+    // Leader bookkeeping, only when we actually are one.
+    let (match_index, next_index) = if st.role == LEADER {
+        (Some(st.match_index.clone()), Some(st.next_index.clone()))
+    } else {
+        (None, None)
+    };
+
+    // The applied KV map, capped so a big store can't bloat every event.
+    let mut kv = BTreeMap::new();
+    for (k, v) in st.kv.data.iter() {
+        if kv.len() >= 40 {
+            kv.insert("…".to_string(), "(truncated)".to_string());
+            break;
+        }
+        kv.insert(k.clone(), v.clone());
+    }
+
     TraceState {
         term: st.current_term,
         role: st.role.clone(),
@@ -246,6 +276,10 @@ fn snapshot_state_locked(_rf: &Raft, st: &RaftState) -> TraceState {
         config: st.config.clone(),
         blocked_peers: blocked,
         log: tail,
+        election_in_ms,
+        match_index,
+        next_index,
+        kv,
     }
 }
 

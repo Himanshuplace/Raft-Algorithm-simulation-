@@ -46,6 +46,20 @@ type TraceState struct {
 	Config            map[string]string `json:"config"`
 	BlockedPeers      []string          `json:"blockedPeers"`
 	Log               []LogEntry        `json:"log"` // tail of the live log (≤ logTailLen entries)
+
+	// ── extra detail for the visual debugger ──
+	// ElectionInMs: how long until this node's election timer fires (ms).
+	// -1 for leaders (their timer is moot). The UI draws it as a draining
+	// ring around the node — you can literally watch a timeout approach.
+	ElectionInMs int64 `json:"electionInMs"`
+	// Match/Next: the leader's per-peer replication bookkeeping (§5.3),
+	// present only on leaders. This is what makes commitment visible: an
+	// entry commits when a majority of Match values reach its index.
+	Match map[string]uint64 `json:"match,omitempty"`
+	Next  map[string]uint64 `json:"next,omitempty"`
+	// KV: the applied state machine (capped — demos are small). Lets the
+	// UI prove "same inputs, same order ⇒ same state" per node, live.
+	KV map[string]string `json:"kv"`
 }
 
 // TraceEvent is one line of the NDJSON stream — see docs/protocol.md §9.
@@ -170,6 +184,38 @@ func (rf *Raft) snapshotStateLocked() TraceState {
 		blocked = append(blocked, p)
 	}
 
+	// Election countdown (the UI's draining ring). Leaders report -1.
+	electionIn := int64(-1)
+	if rf.role != Leader {
+		electionIn = time.Until(rf.electionResetAt.Add(rf.electionTimeout)).Milliseconds()
+		if electionIn < 0 {
+			electionIn = 0
+		}
+	}
+
+	// Leader bookkeeping, only when we actually are one.
+	var match, next map[string]uint64
+	if rf.role == Leader {
+		match = make(map[string]uint64, len(rf.matchIndex))
+		next = make(map[string]uint64, len(rf.nextIndex))
+		for p, v := range rf.matchIndex {
+			match[p] = v
+		}
+		for p, v := range rf.nextIndex {
+			next[p] = v
+		}
+	}
+
+	// The applied KV map, capped so a big store can't bloat every event.
+	kv := make(map[string]string, len(rf.kv.Data))
+	for k, v := range rf.kv.Data {
+		if len(kv) >= 40 {
+			kv["…"] = "(truncated)"
+			break
+		}
+		kv[k] = v
+	}
+
 	return TraceState{
 		Term:              rf.currentTerm,
 		Role:              rf.role,
@@ -183,6 +229,10 @@ func (rf *Raft) snapshotStateLocked() TraceState {
 		Config:            cfg,
 		BlockedPeers:      blocked,
 		Log:               logCopy,
+		ElectionInMs:      electionIn,
+		Match:             match,
+		Next:              next,
+		KV:                kv,
 	}
 }
 

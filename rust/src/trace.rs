@@ -22,6 +22,7 @@
 
 use crate::messages::{ConfigMap, LogEntry};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::TcpStream;
 use std::sync::mpsc::{sync_channel, SyncSender};
@@ -60,6 +61,23 @@ pub struct TraceState {
     #[serde(rename = "blockedPeers")]
     pub blocked_peers: Vec<String>,
     pub log: Vec<LogEntry>, // tail of the live log (≤ LOG_TAIL_LEN entries)
+
+    // ── extra detail for the visual debugger ──
+    // election_in_ms: how long until this node's election timer fires (ms).
+    // -1 for leaders (their timer is moot). The UI draws it as a draining
+    // ring around the node — you can literally watch a timeout approach.
+    #[serde(rename = "electionInMs")]
+    pub election_in_ms: i64,
+    // match/next: the leader's per-peer replication bookkeeping (§5.3),
+    // present only on leaders. This is what makes commitment visible: an
+    // entry commits when a majority of match values reach its index.
+    #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
+    pub match_index: Option<BTreeMap<String, u64>>,
+    #[serde(rename = "next", skip_serializing_if = "Option::is_none")]
+    pub next_index: Option<BTreeMap<String, u64>>,
+    // kv: the applied state machine (capped — demos are small). Lets the
+    // UI prove "same inputs, same order ⇒ same state" per node, live.
+    pub kv: BTreeMap<String, String>,
 }
 
 // TraceEvent is one line of the NDJSON stream — see docs/protocol.md §9.
